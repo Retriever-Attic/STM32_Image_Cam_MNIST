@@ -1,0 +1,14 @@
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:153:13:_ec_blob_cache_start_func_1	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:169:13:LL_ATON_End_EpochBlock_7	192	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:88:36:LL_ATON_WeightEncryption_Info_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:97:36:LL_ATON_BlobEncryption_Info_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:106:26:LL_ATON_Set_User_Input_Buffer_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:117:7:LL_ATON_Get_User_Input_Buffer_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:126:26:LL_ATON_Set_User_Output_Buffer_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:137:7:LL_ATON_Get_User_Output_Buffer_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network_ecblobs.h:252:6:LL_ATON_EC_Network_Init_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network_ecblobs.h:258:6:LL_ATON_EC_Inference_Init_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:235:36:LL_ATON_EpochBlockItems_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:274:30:LL_ATON_Input_Buffers_Info_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:501:30:LL_ATON_Output_Buffers_Info_network	0	static
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Model/STM32N6570-DK/network.c:535:30:LL_ATON_Internal_Buffers_Info_network	0	static

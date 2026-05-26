@@ -1,0 +1,8 @@
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:304:13:usb_frame_release_cb	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:240:6:SCRC_Composition_Done_Callback	6
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:452:5:SCRL_Init	19
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:484:5:SCRL_SetAddress_NoReload	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:493:5:SCRL_ReloadLayer	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:502:5:SRCL_Update	2
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:518:6:HAL_PCD_MspInit	2
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Middlewares/screenl/Src/scrl_usb.c:553:6:USB1_OTG_HS_IRQHandler	1

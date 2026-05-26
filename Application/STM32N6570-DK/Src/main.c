@@ -1,4 +1,4 @@
- /**
+/**
  ******************************************************************************
  * @file    main.c
  * @author  GPM Application Team
@@ -18,6 +18,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "math.h"
 #include "cmw_camera.h"
 #include "stm32n6570_discovery_bus.h"
 #include "stm32n6570_discovery_lcd.h"
@@ -34,7 +35,6 @@
 #include "app_config.h"
 #include "crop_img.h"
 #include "stlogo.h"
-#include "arm_math.h"
 
 CLASSES_TABLE;
 
@@ -48,7 +48,6 @@ CLASSES_TABLE;
 #ifndef APP_VERSION_STRING
 #define APP_VERSION_STRING "unversioned"
 #endif
-
 
 typedef struct
 {
@@ -86,26 +85,21 @@ void *pp_input;
 char const *nn_top1_output_class_name;
 float nn_top1_output_class_proba;
 
-#define ALIGN_TO_16(value) (((value) + 15) & ~15)
-
-/* When NN input dimensions are not a multiple of 16, the DCMIPP output needs cropping */
-#if (STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL) != ALIGN_TO_16(STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL)
+/* MNIST: 28x28이 DCMIPP ratio 한계(64) 초과 → 32x32 RGB로 받아서 소프트웨어 크롭+흑백변환 */
 #define DCMIPP_NN_NEEDS_CROP 1
-#define DCMIPP_OUT_NN_LEN (ALIGN_TO_16(STAI_NETWORK_IN_1_WIDTH * STAI_NETWORK_IN_1_CHANNEL) * STAI_NETWORK_IN_1_HEIGHT)
-#define DCMIPP_OUT_NN_BUFF_LEN (DCMIPP_OUT_NN_LEN + 32 - DCMIPP_OUT_NN_LEN%32)
+#define DCMIPP_OUT_NN_BUFF_LEN (32 * 32 * 3 + 32)
 
 __attribute__ ((aligned (32)))
 static uint8_t dcmipp_out_nn[DCMIPP_OUT_NN_BUFF_LEN];
-#else
-#define DCMIPP_NN_NEEDS_CROP 0
-#endif
 
 /* model */
 STAI_NETWORK_CONTEXT_DECLARE(network_context, STAI_NETWORK_CONTEXT_SIZE)
+
 /* Lcd Background Buffer */
 __attribute__ ((section (".psram_bss")))
 __attribute__ ((aligned (32)))
 static uint8_t lcd_bg_buffer[800 * 480 * 2];
+
 /* Lcd Foreground Buffer */
 __attribute__ ((section (".psram_bss")))
 __attribute__ ((aligned (32)))
@@ -164,7 +158,7 @@ int main(void)
 
   /*** App header *************************************************************/
   printf("========================================\n");
-  printf("STM32N6-GettingStarted-ImageClassification %s (%s)\n", APP_VERSION_STRING, APP_GIT_SHA1_STRING);
+  printf("STM32N6-GettingStarted-MNIST %s (%s)\n", APP_VERSION_STRING, APP_GIT_SHA1_STRING);
   printf("Build date & time: %s %s\n", __DATE__, __TIME__);
 #if defined(__GNUC__)
   printf("Compiler: GCC %d.%d.%d\n", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
@@ -183,39 +177,38 @@ int main(void)
   {
     CameraPipeline_IspUpdate();
 
-#if DCMIPP_NN_NEEDS_CROP
-    /* Start NN camera single capture Snapshot into intermediate buffer */
+    /* 32x32 RGB로 캡처 (28x28은 ratio 한계 초과) */
     CameraPipeline_NNPipe_Start(dcmipp_out_nn, CMW_MODE_SNAPSHOT);
-#else
-    /* Start NN camera single capture Snapshot directly into NN input */
-    CameraPipeline_NNPipe_Start(nn_in, CMW_MODE_SNAPSHOT);
-#endif
-
     while (cameraFrameReceived == 0) {};
     cameraFrameReceived = 0;
 
-    uint32_t ts[2] = { 0 };
-
-#if DCMIPP_NN_NEEDS_CROP
-    /*
-     * Crop the image: the DCMIPP hardware requires output dimensions to be
-     * multiples of 16, so we crop the padded buffer into the NN input buffer.
-     */
+    /* 32x32 RGB → 28x28 흑백 변환 (중앙 크롭) */
     SCB_InvalidateDCache_by_Addr(dcmipp_out_nn, sizeof(dcmipp_out_nn));
-    img_crop(dcmipp_out_nn, nn_in, pitch_nn, STAI_NETWORK_IN_1_WIDTH, STAI_NETWORK_IN_1_HEIGHT, STAI_NETWORK_IN_1_CHANNEL);
+    uint8_t *gray = (uint8_t *)nn_in;
+    for (int y = 0; y < 28; y++) {
+      for (int x = 0; x < 28; x++) {
+        int src_idx = ((y + 2) * 32 + (x + 2)) * 3;
+        uint8_t r = dcmipp_out_nn[src_idx + 0];
+        uint8_t g = dcmipp_out_nn[src_idx + 1];
+        uint8_t b = dcmipp_out_nn[src_idx + 2];
+        gray[y * 28 + x] = (uint8_t)((r * 77 + g * 150 + b * 29) >> 8);
+      }
+    }
     SCB_CleanInvalidateDCache_by_Addr(nn_in, nn_in_len);
-#endif
 
-    ts[0] = HAL_GetTick();
-    /* run ATON inference */
+    /* 추론 */
+    uint32_t cyc_start = DWT->CYCCNT;
     ret = stai_network_run(network_context, STAI_MODE_SYNC);
     assert(ret == 0);
-    ts[1] = HAL_GetTick();
+    uint32_t cyc_end = DWT->CYCCNT;
+    uint32_t cycles = cyc_end - cyc_start;
+    float inference_us = (float)cycles / 800.0f;
 
     Network_Postprocess();
+    Display_NetworkOutput((uint32_t)(inference_us / 1000.0f));
+    printf("Inference: %.3f ms (%lu cycles)\n", inference_us / 1000.0f, cycles);
 
-    Display_NetworkOutput(ts[1] - ts[0]);
-    /* Discard nn_out region (used by pp_input and pp_outputs variables) to avoid Dcache evictions during nn inference */
+    /* Discard nn_out region */
     for (int i = 0; i < number_output; i++)
     {
       void *tmp = nn_out[i];
@@ -270,6 +263,10 @@ static void Hardware_init(void)
   IAC_Config();
   set_clk_sleep_mode();
 
+  /* DWT 초기화 */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
 static void NeuralNetwork_init(uint32_t *nn_in_length, stai_ptr *nn_out, stai_size *number_output, int32_t nn_out_len[])
@@ -277,10 +274,8 @@ static void NeuralNetwork_init(uint32_t *nn_in_length, stai_ptr *nn_out, stai_si
   stai_network_info info;
   int ret;
 
-  /* initialize runtime */
   ret = stai_runtime_init();
   assert(ret == STAI_SUCCESS);
-  /* init model instance */
   ret = stai_network_init(network_context);
   assert(ret == STAI_SUCCESS);
 
@@ -289,12 +284,10 @@ static void NeuralNetwork_init(uint32_t *nn_in_length, stai_ptr *nn_out, stai_si
   assert(info.n_inputs == 1);
   *number_output = STAI_NETWORK_OUT_NUM;
 
-  /* Get the input buffer size & address */
   *nn_in_length = info.inputs[0].size_bytes;
   ret = stai_network_get_inputs(network_context, &nn_in, (stai_size *)&info.n_inputs);
   assert(ret == STAI_SUCCESS);
 
-  /* Get the output buffers size & address */
   ret = stai_network_get_outputs(network_context, nn_out, number_output);
   assert(ret == STAI_SUCCESS);
   for (int i = 0; i < *number_output; i++)
@@ -309,7 +302,6 @@ static void NPURam_enable(void)
   __HAL_RCC_NPU_FORCE_RESET();
   __HAL_RCC_NPU_RELEASE_RESET();
 
-  /* Enable NPU RAMs (4x448KB) */
   __HAL_RCC_AXISRAM3_MEM_CLK_ENABLE();
   __HAL_RCC_AXISRAM4_MEM_CLK_ENABLE();
   __HAL_RCC_AXISRAM5_MEM_CLK_ENABLE();
@@ -328,19 +320,14 @@ static void NPURam_enable(void)
 
 static void set_clk_sleep_mode(void)
 {
-  /*** Enable sleep mode support during NPU inference *************************/
-  /* Configure peripheral clocks to remain active during sleep mode */
-  /* Keep all IP's enabled during WFE so they can wake up CPU. Fine tune
-   * this if you want to save maximum power
-   */
-  __HAL_RCC_XSPI1_CLK_SLEEP_ENABLE();    /* For display frame buffer */
-  __HAL_RCC_XSPI2_CLK_SLEEP_ENABLE();    /* For NN weights */
-  __HAL_RCC_NPU_CLK_SLEEP_ENABLE();      /* For NN inference */
-  __HAL_RCC_CACHEAXI_CLK_SLEEP_ENABLE(); /* For NN inference */
-  __HAL_RCC_LTDC_CLK_SLEEP_ENABLE();     /* For display */
-  __HAL_RCC_DMA2D_CLK_SLEEP_ENABLE();    /* For display */
-  __HAL_RCC_DCMIPP_CLK_SLEEP_ENABLE();   /* For camera configuration retention */
-  __HAL_RCC_CSI_CLK_SLEEP_ENABLE();      /* For camera configuration retention */
+  __HAL_RCC_XSPI1_CLK_SLEEP_ENABLE();
+  __HAL_RCC_XSPI2_CLK_SLEEP_ENABLE();
+  __HAL_RCC_NPU_CLK_SLEEP_ENABLE();
+  __HAL_RCC_CACHEAXI_CLK_SLEEP_ENABLE();
+  __HAL_RCC_LTDC_CLK_SLEEP_ENABLE();
+  __HAL_RCC_DMA2D_CLK_SLEEP_ENABLE();
+  __HAL_RCC_DCMIPP_CLK_SLEEP_ENABLE();
+  __HAL_RCC_CSI_CLK_SLEEP_ENABLE();
 
   __HAL_RCC_FLEXRAM_MEM_CLK_SLEEP_ENABLE();
   __HAL_RCC_AXISRAM1_MEM_CLK_SLEEP_ENABLE();
@@ -348,8 +335,7 @@ static void set_clk_sleep_mode(void)
   __HAL_RCC_AXISRAM3_MEM_CLK_SLEEP_ENABLE();
   __HAL_RCC_AXISRAM4_MEM_CLK_SLEEP_ENABLE();
   __HAL_RCC_AXISRAM5_MEM_CLK_SLEEP_ENABLE();
-  __HAL_RCC_AXISRAM6_MEM_CLK_SLEEP_ENABLE(); 
-
+  __HAL_RCC_AXISRAM6_MEM_CLK_SLEEP_ENABLE();
 }
 
 static void NPUCache_config(void)
@@ -379,7 +365,6 @@ static void Security_Config(void)
 
 static void IAC_Config(void)
 {
-/* Configure IAC to trap illegal access events */
   __HAL_RCC_IAC_CLK_ENABLE();
   __HAL_RCC_IAC_FORCE_RESET();
   __HAL_RCC_IAC_RELEASE_RESET();
@@ -392,11 +377,6 @@ void IAC_IRQHandler(void)
   }
 }
 
-/**
-* @brief Display Neural Network output classification results as well as other performances informations
-*
-* @param inference_ms inference time in ms
-*/
 static void Display_NetworkOutput(uint32_t inference_ms)
 {
   int ret;
@@ -416,31 +396,36 @@ static void Display_NetworkOutput(uint32_t inference_ms)
   lcd_fg_buffer_rd_idx = 1 - lcd_fg_buffer_rd_idx;
 }
 
-/**
- * @brief Run post-processing operation
- */
 void Network_Postprocess(void)
 {
   int ranking[NB_CLASSES];
+  float *logits = (float *) pp_input;
 
-  /**Perform ranking**/
-  for (int i = 0; i < NB_CLASSES; i++)
-  {
-    ranking[i] = i;
+  // Softmax 적용
+  float max_val = logits[0];
+  for (int i = 1; i < NB_CLASSES; i++)
+    if (logits[i] > max_val) max_val = logits[i];
+
+  float sum = 0.0f;
+  float softmax[NB_CLASSES];
+  for (int i = 0; i < NB_CLASSES; i++) {
+    softmax[i] = expf(logits[i] - max_val);
+    sum += softmax[i];
   }
+  for (int i = 0; i < NB_CLASSES; i++)
+    softmax[i] /= sum;
 
-  Bubblesort((float *) (pp_input), ranking, NB_CLASSES);
+  // 랭킹
+  for (int i = 0; i < NB_CLASSES; i++) ranking[i] = i;
+  Bubblesort(softmax, ranking, NB_CLASSES);
 
-  nn_top1_output_class_name = classes_table[ranking[0]];
-  nn_top1_output_class_proba = *((float *) (pp_input));
+  nn_top1_output_class_name  = classes_table[ranking[0]];
+  nn_top1_output_class_proba = softmax[0];
+
+  printf("Top1: %s %.4f\n", nn_top1_output_class_name, nn_top1_output_class_proba);
 }
 
-/**
- * @brief Bubble sorting algorithm on probabilities
- * @param prob pointer to probabilities buffer
- * @param classes pointer to classes buffer
- * @param size numer of values
- */
+
 static void Bubblesort(float *prob, int *classes, int size)
 {
   float p;
@@ -467,7 +452,6 @@ static void LCD_init(void)
 {
   BSP_LCD_Init(0, LCD_ORIENTATION_LANDSCAPE);
 
-  /* Preview layer Init */
   LayerConfig.X0          = lcd_bg_area.X0;
   LayerConfig.Y0          = lcd_bg_area.Y0;
   LayerConfig.X1          = lcd_bg_area.X0 + lcd_bg_area.XSize;
@@ -482,7 +466,7 @@ static void LCD_init(void)
   LayerConfig.X1 = lcd_fg_area.X0 + lcd_fg_area.XSize;
   LayerConfig.Y1 = lcd_fg_area.Y0 + lcd_fg_area.YSize;
   LayerConfig.PixelFormat = LCD_PIXEL_FORMAT_ARGB4444;
-  LayerConfig.Address = (uint32_t) lcd_fg_buffer; /* External XSPI1 PSRAM */
+  LayerConfig.Address = (uint32_t) lcd_fg_buffer;
 
   BSP_LCD_ConfigLayer(0, LTDC_LAYER_2, &LayerConfig);
   UTIL_LCD_SetFuncDriver(&LCD_Driver);
@@ -493,9 +477,6 @@ static void LCD_init(void)
   UTIL_LCD_SetTextColor(UTIL_LCD_COLOR_WHITE);
 }
 
-/**
- * @brief Displays a Welcome screen
- */
 static void Display_WelcomeScreen(void)
 {
   static uint32_t t0 = 0;
@@ -504,22 +485,13 @@ static void Display_WelcomeScreen(void)
 
   if (HAL_GetTick() - t0 < 4000)
   {
-    /* Draw logo */
     UTIL_LCD_FillRGBRect(300, 100, (uint8_t *) stlogo, 200, 107);
-
-    /* Display welcome message */
     UTIL_LCDEx_PrintfAt(0, LINE(16), CENTER_MODE, "Image Classification");
     UTIL_LCDEx_PrintfAt(0, LINE(17), CENTER_MODE, WELCOME_MSG_1);
     UTIL_LCDEx_PrintfAt(0, LINE(18), CENTER_MODE, WELCOME_MSG_2);
   }
 }
 
-/**
-  * @brief  DCMIPP Clock Config for DCMIPP.
-  * @param  hdcmipp  DCMIPP Handle
-  *         Being __weak it can be overwritten by the application
-  * @retval HAL_status
-  */
 HAL_StatusTypeDef MX_DCMIPP_ClockConfig(DCMIPP_HandleTypeDef *hdcmipp)
 {
   RCC_PeriphCLKInitTypeDef RCC_PeriphCLKInitStruct = {0};
@@ -530,19 +502,13 @@ HAL_StatusTypeDef MX_DCMIPP_ClockConfig(DCMIPP_HandleTypeDef *hdcmipp)
   RCC_PeriphCLKInitStruct.ICSelection[RCC_IC17].ClockSelection = RCC_ICCLKSOURCE_PLL2;
   RCC_PeriphCLKInitStruct.ICSelection[RCC_IC17].ClockDivider = 3;
   ret = HAL_RCCEx_PeriphCLKConfig(&RCC_PeriphCLKInitStruct);
-  if (ret)
-  {
-    return ret;
-  }
+  if (ret) return ret;
 
   RCC_PeriphCLKInitStruct.PeriphClockSelection = RCC_PERIPHCLK_CSI;
   RCC_PeriphCLKInitStruct.ICSelection[RCC_IC18].ClockSelection = RCC_ICCLKSOURCE_PLL1;
   RCC_PeriphCLKInitStruct.ICSelection[RCC_IC18].ClockDivider = 40;
   ret = HAL_RCCEx_PeriphCLKConfig(&RCC_PeriphCLKInitStruct);
-  if (ret)
-  {
-    return ret;
-  }
+  if (ret) return ret;
 
   return ret;
 }
@@ -553,12 +519,10 @@ static void SystemClock_Config(void)
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_PeriphCLKInitTypeDef RCC_PeriphCLKInitStruct = {0};
 
-  /* Ensure VDDCORE=0.9V before increasing the system frequency */
   BSP_SMPS_Init(SMPS_VOLTAGE_OVERDRIVE);
 
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_NONE;
 
-  /* PLL1 = 64 x 25 / 2 = 800MHz */
   RCC_OscInitStruct.PLL1.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL1.PLLSource = RCC_PLLSOURCE_HSI;
   RCC_OscInitStruct.PLL1.PLLM = 2;
@@ -567,7 +531,6 @@ static void SystemClock_Config(void)
   RCC_OscInitStruct.PLL1.PLLP1 = 1;
   RCC_OscInitStruct.PLL1.PLLP2 = 1;
 
-  /* PLL2 = 64 x 125 / 8 = 1000MHz */
   RCC_OscInitStruct.PLL2.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL2.PLLSource = RCC_PLLSOURCE_HSI;
   RCC_OscInitStruct.PLL2.PLLM = 8;
@@ -576,7 +539,6 @@ static void SystemClock_Config(void)
   RCC_OscInitStruct.PLL2.PLLP1 = 1;
   RCC_OscInitStruct.PLL2.PLLP2 = 1;
 
-  /* PLL3 = (64 x 225 / 8) / (1 * 2) = 900MHz */
   RCC_OscInitStruct.PLL3.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL3.PLLSource = RCC_PLLSOURCE_HSI;
   RCC_OscInitStruct.PLL3.PLLM = 8;
@@ -585,7 +547,6 @@ static void SystemClock_Config(void)
   RCC_OscInitStruct.PLL3.PLLP1 = 1;
   RCC_OscInitStruct.PLL3.PLLP2 = 2;
 
-  /* PLL4 = (64 x 225 / 8) / (6 * 6) = 50 MHz */
   RCC_OscInitStruct.PLL4.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL4.PLLSource = RCC_PLLSOURCE_HSI;
   RCC_OscInitStruct.PLL4.PLLM = 8;
@@ -594,62 +555,38 @@ static void SystemClock_Config(void)
   RCC_OscInitStruct.PLL4.PLLP1 = 6;
   RCC_OscInitStruct.PLL4.PLLP2 = 6;
 
-  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
-  {
-    while(1);
-  }
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) while(1);
 
   RCC_ClkInitStruct.ClockType = (RCC_CLOCKTYPE_CPUCLK | RCC_CLOCKTYPE_SYSCLK |
                                  RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_PCLK1 |
                                  RCC_CLOCKTYPE_PCLK2 | RCC_CLOCKTYPE_PCLK4 |
                                  RCC_CLOCKTYPE_PCLK5);
 
-  /* CPU CLock (sysa_ck) = ic1_ck = PLL1 output/ic1_divider = 800 MHz */
   RCC_ClkInitStruct.CPUCLKSource = RCC_CPUCLKSOURCE_IC1;
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_IC2_IC6_IC11;
   RCC_ClkInitStruct.IC1Selection.ClockSelection = RCC_ICCLKSOURCE_PLL1;
   RCC_ClkInitStruct.IC1Selection.ClockDivider = 1;
-
-  /* AXI Clock (sysb_ck) = ic2_ck = PLL1 output/ic2_divider = 400 MHz */
   RCC_ClkInitStruct.IC2Selection.ClockSelection = RCC_ICCLKSOURCE_PLL1;
   RCC_ClkInitStruct.IC2Selection.ClockDivider = 2;
-
-  /* NPU Clock (sysc_ck) = ic6_ck = PLL2 output/ic6_divider = 1000 MHz */
   RCC_ClkInitStruct.IC6Selection.ClockSelection = RCC_ICCLKSOURCE_PLL2;
   RCC_ClkInitStruct.IC6Selection.ClockDivider = 1;
-
-  /* AXISRAM3/4/5/6 Clock (sysd_ck) = ic11_ck = PLL3 output/ic11_divider = 900 MHz */
   RCC_ClkInitStruct.IC11Selection.ClockSelection = RCC_ICCLKSOURCE_PLL3;
   RCC_ClkInitStruct.IC11Selection.ClockDivider = 1;
-
-  /* HCLK = sysb_ck / HCLK divider = 200 MHz */
   RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV2;
-
-  /* PCLKx = HCLK / PCLKx divider = 200 MHz */
   RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV1;
   RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV1;
   RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV1;
   RCC_ClkInitStruct.APB5CLKDivider = RCC_APB5_DIV1;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct) != HAL_OK)
-  {
-    while(1);
-  }
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct) != HAL_OK) while(1);
 
   RCC_PeriphCLKInitStruct.PeriphClockSelection = 0;
-
-  /* XSPI1 kernel clock (ck_ker_xspi1) = HCLK = 200MHz */
   RCC_PeriphCLKInitStruct.PeriphClockSelection |= RCC_PERIPHCLK_XSPI1;
   RCC_PeriphCLKInitStruct.Xspi1ClockSelection = RCC_XSPI1CLKSOURCE_HCLK;
-
-  /* XSPI2 kernel clock (ck_ker_xspi1) = HCLK =  200MHz */
   RCC_PeriphCLKInitStruct.PeriphClockSelection |= RCC_PERIPHCLK_XSPI2;
   RCC_PeriphCLKInitStruct.Xspi2ClockSelection = RCC_XSPI2CLKSOURCE_HCLK;
 
-  if (HAL_RCCEx_PeriphCLKConfig(&RCC_PeriphCLKInitStruct) != HAL_OK)
-  {
-    while (1);
-  }
+  if (HAL_RCCEx_PeriphCLKConfig(&RCC_PeriphCLKInitStruct) != HAL_OK) while(1);
 }
 
 static void CONSOLE_Config()
@@ -659,7 +596,6 @@ static void CONSOLE_Config()
   __HAL_RCC_USART1_CLK_ENABLE();
   __HAL_RCC_GPIOE_CLK_ENABLE();
 
- /* DISCO & NUCLEO USART1 (PE5/PE6) */
   gpio_init.Mode      = GPIO_MODE_AF_PP;
   gpio_init.Pull      = GPIO_PULLUP;
   gpio_init.Speed     = GPIO_SPEED_FREQ_HIGH;
@@ -675,10 +611,7 @@ static void CONSOLE_Config()
   huart1.Init.StopBits     = UART_STOPBITS_1;
   huart1.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
   huart1.Init.OverSampling = UART_OVERSAMPLING_8;
-  if (HAL_UART_Init(&huart1) != HAL_OK)
-  {
-    while (1);
-  }
+  if (HAL_UART_Init(&huart1) != HAL_OK) while(1);
 }
 
 int _write(int file, char *ptr, int len)
@@ -691,7 +624,6 @@ int _write(int file, char *ptr, int len)
   }
 
   status = HAL_UART_Transmit(&huart1, (uint8_t*)ptr, len, ~0);
-
   return (status == HAL_OK ? len : 0);
 }
 
@@ -711,14 +643,6 @@ void npu_cache_disable_clocks_and_reset(void)
 }
 
 #ifdef  USE_FULL_ASSERT
-
-/**
-  * @brief  Reports the name of the source file and the source line number
-  *         where the assert_param error has occurred.
-  * @param  file: pointer to the source file name
-  * @param  line: assert_param error line source number
-  * @retval None
-  */
 void assert_failed(uint8_t* file, uint32_t line)
 {
   UNUSED(file);
@@ -728,5 +652,4 @@ void assert_failed(uint8_t* file, uint32_t line)
   {
   }
 }
-
 #endif

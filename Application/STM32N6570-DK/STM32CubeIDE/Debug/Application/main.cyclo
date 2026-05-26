@@ -1,0 +1,11 @@
+../../../../STM32Cube_FW_N6/Drivers/STM32N6xx_HAL_Driver/Inc/stm32n6xx_ll_bus.h:679:22:LL_MEM_EnableClock	1
+../../../../STM32Cube_FW_N6/Drivers/STM32N6xx_HAL_Driver/Inc/stm32n6xx_ll_bus.h:785:22:LL_MEM_EnableClockLowPower	1
+../../../../STM32Cube_FW_N6/Drivers/STM32N6xx_HAL_Driver/Inc/stm32n6xx_ll_bus.h:2065:22:LL_AHB5_GRP1_EnableClockLowPower	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:516:13:SystemClock_Config	4
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:130:5:main	26
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:373:6:IAC_IRQHandler	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:495:19:MX_DCMIPP_ClockConfig	2
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:617:5:_write	2
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:630:6:npu_cache_enable_clocks_and_reset	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:638:6:npu_cache_disable_clocks_and_reset	1
+/home/retriever-attic/Desktop/Work/STM32_Bench_Mark/HMDB51_WORK/Test/STM32N6-GettingStarted-MNIST/Application/STM32N6570-DK/Src/main.c:646:6:assert_failed	1
